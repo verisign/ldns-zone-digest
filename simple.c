@@ -8,38 +8,86 @@
 
 
 scheme *
-scheme_simple_new(uint8_t opt_scheme)
+simple_new(uint8_t opt_scheme)
 {
 	scheme *s;
 	assert(1 == opt_scheme);
 	s = calloc(1, sizeof(*s));
 	assert(s);
 	s->scheme = opt_scheme;
-	s->leaf = scheme_simple_get_leaf_rr_list;
-	s->calc = scheme_simple_calc_digest;
-	s->iter = scheme_simple_iterate;
-	s->free = scheme_simple_free;
+	s->add = simple_add_rr;
+	s->del = simple_del_rr;
+	s->find = simple_find_rrs;
+	s->calc = simple_calc_digest;
+	s->iter = simple_iterate;
+	s->free = simple_free;
 	s->data = ldns_rr_list_new();
 	assert(s->data);
 	return s;
 }
 
 /*
- * Return the ldns_rr_list where arg RR belongs.
- * 
- * In the case of the simple data structure, there is just one list.
+ * Add an RR to the zone data
+ *
+ */
+int
+simple_add_rr(const scheme *s, const ldns_rr * rr)
+{
+	ldns_rr_list *rrlist = (ldns_rr_list *)s->data;
+	ldns_rr_list_push_rr(rrlist, rr);
+	return 0;
+}
+
+/*
+ * Remove an RR from the zone data
+ *
+ */
+int
+simple_del_rr(const scheme *s, const ldns_rr * find)
+{
+	ldns_rr_list *rrlist = (ldns_rr_list *)s->data;
+	unsigned int i;
+	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
+		ldns_rr *rr = ldns_rr_list_rr(rrlist, i);
+		if (ldns_rr_compare(rr, find) == 0) {
+			zonemd_remove_rr_from_rrlist(rrlist, rr, i);
+			return 0;
+		}
+	}
+	return 1;	/* not found */
+}
+
+/*
+ * Find RRs matching the given owner name and type
+ * If 'type' is RRISG then signatures of type 'covered' are removed.
+ *
+ * Caller responsible for freeing returned ldns_rr_list.
  */
 ldns_rr_list *
-scheme_simple_get_leaf_rr_list(const scheme *s, const ldns_rr * rr_unused)
+simple_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns_rr_type covered)
 {
-	return s->data;
+	ldns_rr_list *ret = ldns_rr_list_new();
+	ldns_rr_list *rrlist = (ldns_rr_list *)s->data;
+	unsigned int i;
+	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
+		ldns_rr *rr = 0;
+		rr = ldns_rr_list_rr(rrlist, i);
+		if (ldns_rr_get_type(rr) != type)
+			continue;
+		if (type == LDNS_RR_TYPE_RRSIG && my_typecovered(rr) != covered)
+			continue;
+		if (ldns_dname_compare(ldns_rr_owner(rr), owner) != 0)
+			continue;
+		ldns_rr_list_push_rr(ret, rr);
+	}
+	return ret;
 }
 
 /*
  * Iterate over ALL RRs in the zone.
  */
 void
-scheme_simple_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data)
+simple_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data)
 {
 	unsigned int i;
 	ldns_rr_list *rrlist = s->data;
@@ -55,7 +103,7 @@ scheme_simple_iterate(const scheme *s, const scheme_iterate_cb cb, const void *c
  * Calculate a digest over the zone.
  */
 void
-scheme_simple_calc_digest(const scheme *s, const EVP_MD * md, unsigned char *buf, const char *opt_nonce)
+simple_calc_digest(const scheme *s, const EVP_MD * md, unsigned char *buf, const char *opt_nonce)
 {
 	EVP_MD_CTX *ctx;
 	ctx = EVP_MD_CTX_create();
@@ -75,7 +123,7 @@ scheme_simple_calc_digest(const scheme *s, const EVP_MD * md, unsigned char *buf
  * Free data associated with the data structure
  */
 void
-scheme_simple_free(scheme *s)
+simple_free(scheme *s)
 {
 	assert(s->data);
 	ldns_rr_list_deep_free(s->data);

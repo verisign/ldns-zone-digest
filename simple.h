@@ -1,5 +1,7 @@
-scheme_new scheme_simple_new;
-scheme_get_leaf_rr_list scheme_simple_get_leaf_rr_list;
-scheme_calc_digest scheme_simple_calc_digest;
-scheme_iterate scheme_simple_iterate;
-scheme_free scheme_simple_free;
+scheme_new simple_new;
+scheme_add_rr simple_add_rr;
+scheme_del_rr simple_del_rr;
+scheme_find_rrs simple_find_rrs;
+scheme_calc_digest simple_calc_digest;
+scheme_iterate simple_iterate;
+scheme_free simple_free;

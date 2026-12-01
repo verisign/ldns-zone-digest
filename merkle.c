@@ -133,39 +133,13 @@ merkle_tree_free_sub(scheme *s, merkle_tree * node)
 	}
 }
 
-/* ============================================================================== */
-
-scheme *
-scheme_merkle_new(uint8_t opt_scheme)
-{
-	scheme *s;
-	assert(240 == opt_scheme);
-	fdebugf(stderr, "Creating Merkle Tree of scheme %u\n", opt_scheme);
-	s = calloc(1, sizeof(*s));
-	assert(s);
-	s->scheme = opt_scheme;
-	s->leaf = scheme_merkle_get_leaf_rr_list;
-	s->calc = scheme_merkle_calc_digest;
-	s->iter = scheme_merkle_iterate;
-	s->free = scheme_merkle_free;
-	s->data = calloc(1, sizeof(merkle_tree));
-	assert(s->data);
-#if ZONEMD_SAVE_LEAF_COUNTS
-	save_leaf_counts = fopen("leaf-counts.dat", "w");
-#endif
-	return s;
-}
-
 /*
  */
-ldns_rr_list *
-scheme_merkle_get_leaf_rr_list(const scheme *s, const ldns_rr * rr)
+static ldns_rr_list *
+merkle_get_leaf_rr_list(const scheme *s, const ldns_rdf * owner)
 {
-	const ldns_rdf *owner;
 	char *name;
 	merkle_tree *leaf;
-	owner = ldns_rr_owner(rr);
-	assert(owner);
 	name = ldns_rdf2str(owner);
 	assert(name);
 	leaf = merkle_tree_get_leaf_by_name_sub(s, s->data, name);
@@ -179,17 +153,90 @@ scheme_merkle_get_leaf_rr_list(const scheme *s, const ldns_rr * rr)
 	return leaf->rrlist;
 }
 
+/* ============================================================================== */
+
+scheme *
+merkle_new(uint8_t opt_scheme)
+{
+	scheme *s;
+	assert(240 == opt_scheme);
+	fdebugf(stderr, "Creating Merkle Tree of scheme %u\n", opt_scheme);
+	s = calloc(1, sizeof(*s));
+	assert(s);
+	s->scheme = opt_scheme;
+	s->add = merkle_add_rr;
+	s->del = merkle_del_rr;
+	s->find = merkle_find_rrs;
+	s->calc = merkle_calc_digest;
+	s->iter = merkle_iterate;
+	s->free = merkle_free;
+	s->data = calloc(1, sizeof(merkle_tree));
+	assert(s->data);
+#if ZONEMD_SAVE_LEAF_COUNTS
+	save_leaf_counts = fopen("leaf-counts.dat", "w");
+#endif
+	return s;
+}
+
+
+/*
+ * Same as simple_add_rr() except for setting rrlist
+ */
+int
+merkle_add_rr(const scheme *s, const ldns_rr * rr)
+{
+	ldns_rr_list *rrlist = merkle_get_leaf_rr_list(s, ldns_rr_owner(rr));
+	ldns_rr_list_push_rr(rrlist, rr);
+	return 0;
+}
+
+int
+merkle_del_rr(const scheme *s, const ldns_rr * find)
+{
+	ldns_rr_list *rrlist = merkle_get_leaf_rr_list(s, ldns_rr_owner(find));
+	unsigned int i;
+	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
+		ldns_rr *rr = ldns_rr_list_rr(rrlist, i);
+		if (ldns_rr_compare(rr, find) == 0) {
+			zonemd_remove_rr_from_rrlist(rrlist, rr, i);
+			return 0;
+		}
+	}
+	return 1;       /* not found */
+}
+
+ldns_rr_list *
+merkle_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns_rr_type covered)
+{
+	ldns_rr_list *ret = ldns_rr_list_new();
+	ldns_rr_list *rrlist = merkle_get_leaf_rr_list(s, owner);
+	unsigned int i;
+	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
+		ldns_rr *rr = 0;
+		rr = ldns_rr_list_rr(rrlist, i);
+		if (ldns_rr_get_type(rr) != type)
+			continue;
+		if (type == LDNS_RR_TYPE_RRSIG && my_typecovered(rr) != covered)
+			continue;
+		if (ldns_dname_compare(ldns_rr_owner(rr), owner) != 0)
+			continue;
+		ldns_rr_list_push_rr(ret, rr);
+	}
+	return ret;
+}
+
+
 /*
  * Iterate over ALL RRs in the zone.
  */
 void
-scheme_merkle_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data)
+merkle_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data)
 {
 	merkle_tree_iterate_sub(s, s->data, cb, cb_data);
 }
 
 static void
-scheme_merkle_calc_digest_sub(const scheme *s, merkle_tree *node, const EVP_MD * md, unsigned char *buf, const char *nonce)
+merkle_calc_digest_sub(const scheme *s, merkle_tree *node, const EVP_MD * md, unsigned char *buf, const char *nonce)
 {
 	EVP_MD_CTX *ctx;
 	//fdebugf(stderr, "%s(%d): scheme_calc_digest depth %u branch %u\n", __FILE__, __LINE__, node->depth,
@@ -201,16 +248,16 @@ scheme_merkle_calc_digest_sub(const scheme *s, merkle_tree *node, const EVP_MD *
 	assert(ctx);
 	if (!EVP_DigestInit(ctx, md))
 		errx(1, "%s(%d): Digest init failed", __FILE__, __LINE__);
-        if (nonce)
-                if (!EVP_DigestUpdate(ctx, nonce, strlen(nonce)))
-                        errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
+	if (nonce)
+		if (!EVP_DigestUpdate(ctx, nonce, strlen(nonce)))
+			errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
 	if (merkle_tree_max_depth > node->depth) {
 		unsigned int branch;
 		assert(node->kids);
 		for (branch = 0; branch < merkle_tree_max_width; branch++) {
 			if (node->kids[branch] == 0)
 				continue;
-			scheme_merkle_calc_digest_sub(s, node->kids[branch], md, (unsigned char *) node->digest, 0);
+			merkle_calc_digest_sub(s, node->kids[branch], md, (unsigned char *) node->digest, 0);
 			if (!EVP_DigestUpdate(ctx, node->digest, EVP_MD_size(md)))
 				errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
 		}
@@ -226,13 +273,13 @@ scheme_merkle_calc_digest_sub(const scheme *s, merkle_tree *node, const EVP_MD *
 }
 
 void
-scheme_merkle_calc_digest(const scheme *s, const EVP_MD * md, unsigned char *buf, const char *nonce)
+merkle_calc_digest(const scheme *s, const EVP_MD * md, unsigned char *buf, const char *nonce)
 {
-	scheme_merkle_calc_digest_sub(s, s->data, md, buf, nonce);
+	merkle_calc_digest_sub(s, s->data, md, buf, nonce);
 }
 
 void
-scheme_merkle_free(scheme *s)
+merkle_free(scheme *s)
 {
 	assert(s->data);
 	merkle_tree_free_sub(s, s->data);

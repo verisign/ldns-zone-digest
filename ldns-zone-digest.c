@@ -165,22 +165,7 @@ zonemd_rr_pack(ldns_rr *rr, uint32_t serial, uint8_t scheme, uint8_t hashalg, vo
 ldns_rr_list *
 zonemd_rr_find(void)
 {
-	ldns_rr_list *ret = 0;
-	const ldns_rr_list *rrlist;
-	unsigned int i;
-	ret = ldns_rr_list_new();
-	assert(ret);
-	rrlist = the_scheme->leaf(the_scheme, the_soa);
-	assert(rrlist);
-	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
-		ldns_rr *rr = 0;
-		rr = ldns_rr_list_rr(rrlist, i);
-		if (ldns_rr_get_type(rr) != ZONEMD_RR_TYPE)
-			continue;
-		if (ldns_dname_compare(ldns_rr_owner(rr), origin) != 0)
-			continue;
-		ldns_rr_list_push_rr(ret, rr);
-	}
+	ldns_rr_list *ret = the_scheme->find(the_scheme, origin, ZONEMD_RR_TYPE, LDNS_RR_TYPE_FIRST);
 	return ret;
 }
 
@@ -196,8 +181,10 @@ zonemd_rr_unpack(ldns_rr *rr, uint32_t *ret_serial, uint8_t *ret_scheme, uint8_t
 	if (ldns_knows_about_zonemd) {
 		rdf = ldns_rr_rdf(rr, 0);
 		assert(rdf);
-		if (LDNS_RDF_TYPE_INT32 != ldns_rdf_get_type(rdf))
+		if (LDNS_RDF_TYPE_INT32 != ldns_rdf_get_type(rdf)) {
+			assert(0);
 			errx(1, "%s(%d): %s RDF #1 expected type %u, but got type %u", __FILE__, __LINE__, RRNAME, LDNS_RDF_TYPE_INT32, ldns_rdf_get_type(rdf));
+		}
 		if (ret_serial)
 			*ret_serial = ldns_rdf2native_int32(rdf);
 		rdf = ldns_rr_rdf(rr, 1);
@@ -260,7 +247,7 @@ zonemd_rr_update_digest(ldns_rr * rr, uint32_t serial, unsigned char *new_digest
 {
 	uint8_t scheme;
 	uint8_t hashalg;
-        unsigned int old_digest_sz = EVP_MAX_MD_SIZE;
+	unsigned int old_digest_sz = EVP_MAX_MD_SIZE;
 	unsigned char old_digest_buf[EVP_MAX_MD_SIZE];
 	zonemd_rr_unpack(rr, 0, &scheme, &hashalg, old_digest_buf, &old_digest_sz);
 	zonemd_rr_pack(rr, serial, scheme, hashalg, new_digest_buf, new_digest_len);
@@ -287,10 +274,8 @@ my_typecovered(ldns_rr *rrsig)
 void
 zonemd_add_rr(ldns_rr *rr)
 {
-	ldns_rr_list *rrlist;
-	rrlist = the_scheme->leaf(the_scheme, rr);
-	assert(rrlist);
-	ldns_rr_list_push_rr(rrlist, rr);
+	int x = the_scheme->add(the_scheme, rr);
+	assert(0 == x);
 }
 
 /*
@@ -323,16 +308,8 @@ zonemd_remove_rr_from_rrlist(ldns_rr_list *rrlist, ldns_rr *rr, unsigned int i)
 void
 zonemd_del_rr(ldns_rr *find)
 {
-	unsigned int i;
-	ldns_rr_list *rrlist = the_scheme->leaf(the_scheme, find);
-	assert(rrlist);
-	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
-		ldns_rr *rr = ldns_rr_list_rr(rrlist, i);
-		if (ldns_rr_compare(rr, find) == 0) {
-			zonemd_remove_rr_from_rrlist(rrlist, rr, i);
-			break;
-		}
-	}
+	int x = the_scheme->del(the_scheme, find);
+	assert(0 == x);
 }
 
 /*
@@ -344,24 +321,19 @@ zonemd_del_rr(ldns_rr *find)
 void
 zonemd_remove_apex_rr(ldns_rr_type type, ldns_rr_type covered)
 {
-	unsigned int i;
-	ldns_rr_list *rrlist = 0;
-
-	rrlist = the_scheme->leaf(the_scheme, the_soa);
+	ldns_rr_list *rrlist = the_scheme->find(the_scheme, origin, type, covered);
 	assert(rrlist);
-	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
-		ldns_rr *rr = ldns_rr_list_rr(rrlist, i);
-		if (ldns_dname_compare(ldns_rr_owner(rr), origin) != 0) {
-			(void) 0;
-		} else if (ldns_rr_get_type(rr) != type) {
-			(void) 0;
-		} else if (type == LDNS_RR_TYPE_RRSIG && my_typecovered(rr) != covered) {
-			(void) 0;
-		} else {
-			if (zonemd_remove_rr_from_rrlist(rrlist, rr, i))
-				i--;
-		}
+	/*
+	 * delete in reverse order on the assumption that the order in the
+	 * returned list matches their order in the scheme's data (if any)
+	 * and that the scheme might call zonemd_remove_rr_from_rrlist()
+	 * above which uses a swapping trick for efficiency.
+	 */
+	while (ldns_rr_list_rr_count(rrlist) > 0) {
+		ldns_rr *rr = ldns_rr_list_pop_rr(rrlist);
+		the_scheme->del(the_scheme, rr);
 	}
+	ldns_rr_list_free(rrlist);
 }
 
 /*
@@ -1014,18 +986,18 @@ main(int argc, char *argv[])
 
 	switch (opt_scheme) {
 	case 1:
-		the_scheme = scheme_simple_new(opt_scheme);
+		the_scheme = simple_new(opt_scheme);
 		break;
 	case 240:
-		the_scheme = scheme_merkle_new(opt_scheme);
+		the_scheme = merkle_new(opt_scheme);
 		break;
 	default:
 		errx(1, "%s(%d): Unsupported scheme %u", __FILE__, __LINE__, opt_scheme);
 		break;
 	}
 	zonemd_read_zone(origin_str, input, 0, LDNS_RR_CLASS_IN);
-        fclose(input);
-        input = 0;
+	fclose(input);
+	input = 0;
 
 	if (placeholder_cnt)
 		zonemd_add_placeholders(placeholders, placeholder_cnt);
