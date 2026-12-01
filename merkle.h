@@ -1,5 +1,7 @@
-scheme_new scheme_merkle_new;
-scheme_get_leaf_rr_list scheme_merkle_get_leaf_rr_list;
-scheme_calc_digest scheme_merkle_calc_digest;
-scheme_iterate scheme_merkle_iterate;
-scheme_free scheme_merkle_free;
+scheme_new merkle_new;
+scheme_add_rr merkle_add_rr;
+scheme_del_rr merkle_del_rr;
+scheme_find_rrs merkle_find_rrs;
+scheme_calc_digest merkle_calc_digest;
+scheme_iterate merkle_iterate;
+scheme_free merkle_free;
