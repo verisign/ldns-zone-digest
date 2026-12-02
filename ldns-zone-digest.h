@@ -34,5 +34,6 @@ struct _scheme {
 	scheme_iterate *iter;
 	scheme_free *free;
 	const EVP_MD *md;
+	size_t md_len;
 	void *data;
 };

@@ -996,6 +996,9 @@ main(int argc, char *argv[])
 		break;
 	case 241:
 		the_scheme = merkle3_new(opt_scheme);
+		the_scheme->md = zonemd_digester(1, __FILE__, __LINE__, 1);
+		the_scheme->md_len = EVP_MD_size(the_scheme->md);
+		warnx("%s(%d): hardcoded hash digest %u for scheme %u", __FILE__, __LINE__, 1, opt_scheme);
 		break;
 	default:
 		errx(1, "%s(%d): Unsupported scheme %u", __FILE__, __LINE__, opt_scheme);
