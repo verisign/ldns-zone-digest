@@ -493,6 +493,7 @@ void
 usage(const char *p)
 {
 	fprintf(stderr, "usage: %s [options] origin [zonefile]\n", p);
+	fprintf(stderr, "\t-s num\t\tscheme to use\n");
 	fprintf(stderr, "\t-c\t\tcalculate the zone digest\n");
 	fprintf(stderr, "\t-g\t\tprint ZONEMD in RFC 3597 generic format\n");
 	fprintf(stderr, "\t-o file\t\twrite zone to output file\n");
