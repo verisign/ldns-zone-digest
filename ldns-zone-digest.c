@@ -49,6 +49,7 @@
 #include "ldns-zone-digest.h"
 #include "simple.h"
 #include "merkle.h"
+#include "merkle3.h"
 
 int quiet = 0;
 
@@ -711,6 +712,7 @@ supported_scheme(uint8_t scheme, const char *file, const int line, bool is_fatal
 		break;
 	case 1:
 	case 240:
+	case 241:
 		if (the_scheme->scheme == scheme)
 			return 1;
 		msg = "%s(%d): No in-memory data for scheme %u";
@@ -990,6 +992,9 @@ main(int argc, char *argv[])
 		break;
 	case 240:
 		the_scheme = merkle_new(opt_scheme);
+		break;
+	case 241:
+		the_scheme = merkle3_new(opt_scheme);
 		break;
 	default:
 		errx(1, "%s(%d): Unsupported scheme %u", __FILE__, __LINE__, opt_scheme);

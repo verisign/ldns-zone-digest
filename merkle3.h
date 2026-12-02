@@ -1,0 +1,7 @@
+scheme_new merkle3_new;
+scheme_add_rr merkle3_add_rr;
+scheme_del_rr merkle3_del_rr;
+scheme_find_rrs merkle3_find_rrs;
+scheme_calc_digest merkle3_calc_digest;
+scheme_iterate merkle3_iterate;
+scheme_free merkle3_free;
