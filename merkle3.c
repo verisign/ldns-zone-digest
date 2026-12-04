@@ -108,16 +108,12 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 	memcpy(node->rrset_digests[node->rrset_digests_len], digest, s->md_len);
 	node->rrset_digests_len++;
 
-	char printable[EVP_MAX_MD_SIZE*2+1];
-	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, digest, s->md_len, 0))
-		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
-
 	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
 	fdebugf(stderr, "%s(%d): merkle3_add_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
 		owner_str,
 		ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)),
 		digest[0], digest[1],
-		printable);
+		digest2str(digest, s->md_len));
 	free(owner_str);
 }
 
@@ -133,15 +129,12 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 	unsigned int i;
 	merkle3_digest_rrset(s, rrset, digest);
 
-	char printable[EVP_MAX_MD_SIZE*2+1];
 	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
-	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, digest, s->md_len, 0))
-		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
 	fdebugf(stderr, "%s(%d): merkle3_del_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
 		owner_str,
 		ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)),
 		digest[0], digest[1],
-		printable);
+		digest2str(digest, s->md_len));
 	free(owner_str);
 
 	merkle3_node *node = s->data;	/* root node */
@@ -201,7 +194,7 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 static void
 merkle3_tree_free_sub(scheme *s, merkle3_node * node)
 {
-	fdebugf(stderr, "%s(%d): merkle3_tree_free_sub() depth %u, branch %u\n", __FILE__, __LINE__, node->depth, node->branch);
+	fdebugf(stderr, "%s(%d): merkle3_tree_free_sub() depth %u, branch %3u\n", __FILE__, __LINE__, node->depth, node->branch);
 	if (node == 0)
 		return;
 	if (node->rrset_digests) {
@@ -414,7 +407,6 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 {
 	EVP_MD_CTX *ctx;
 	int cnt = 0;
-	fdebugf(stderr, "%s(%d): merkle3_calc_digest at depth %u, branch %u\n", __FILE__, __LINE__, node->depth, node->branch);
 	if (!node->dirty)
 		return 0;
 	ctx = EVP_MD_CTX_create();
@@ -461,7 +453,7 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, buf, s->md_len, 0))
 		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
 #endif
-	fdebugf(stderr, "%s(%d) merkle3_calc_digest at %u, %u is %s\n", __FILE__, __LINE__, node->depth, node->branch, printable);
+	fdebugf(stderr, "%s(%d) merkle3_calc_digest at depth %u, branch %3u is %s\n", __FILE__, __LINE__, node->depth, node->branch, printable);
 	node->dirty = false;
 	return cnt;
 }

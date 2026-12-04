@@ -80,21 +80,21 @@ uimin(unsigned int a, unsigned int b)
 }
 
 /*
- * zonemd_print_digest()
+ * digest2str()
  *
- * Prints a digest value in hex representation for debugging.
+ * renders a binary digest buffer in printed hexadecimal.
+ * returns static memory rotated from an array of 10 string buffers.
  */
-void
-zonemd_print_digest(FILE *fp, const char *preamble, const unsigned char *buf, unsigned int len, const char *postamble)
+const char *
+digest2str(const unsigned char *in, unsigned int len)
 {
-	unsigned int i;
-	if (preamble)
-		fputs(preamble, fp);
-	for (i = 0; i < len; i++) {
-		fprintf(fp, "%02x", buf[i]);
-	}
-	if (postamble)
-		fputs(postamble, fp);
+	static unsigned int i = 0;
+	static char out[10][EVP_MAX_MD_SIZE*2+1];
+	char *ret = out[i];
+	if (!OPENSSL_buf2hexstr_ex(ret, EVP_MAX_MD_SIZE*2+1, 0, in, len, 0))
+		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
+	i = (i + 1) % 10;
+	return ret;
 }
 
 /*
@@ -842,8 +842,8 @@ do_verify(void)
 		the_scheme->calc(the_scheme, md, md_buf, opt_nonce[found_hashalg]);
 		if (memcmp(found_digest_buf, md_buf, md_len) != 0) {
 			fprintf(stderr, "Found and calculated digests for scheme:hashalg %u:%u do NOT match.\n", found_scheme, found_hashalg);
-			zonemd_print_digest(stderr, "Found     : ", found_digest_buf, md_len, "\n");
-			zonemd_print_digest(stderr, "Calculated: ", md_buf, md_len, "\n");
+			fprintf(stderr, "Found     : %s\n", digest2str(found_digest_buf, md_len));
+			fprintf(stderr, "Calculated: %s\n", digest2str(md_buf, md_len));
 		} else {
 			if (!quiet)
 				fprintf(stderr, "Found and calculated digests for scheme:hashalg %u:%u do MATCH.\n", found_scheme, found_hashalg);
