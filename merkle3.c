@@ -227,7 +227,7 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 static void
 merkle3_tree_free_sub(scheme *s, merkle3_node * node)
 {
-	fdebugf(stderr, "%s(%d): merkle3_tree_free_sub() depth %u, branch %3u\n", __FILE__, __LINE__, node->depth, node->branch);
+	// fdebugf(stderr, "%s(%d): merkle3_tree_free_sub() depth %u, branch %3u\n", __FILE__, __LINE__, node->depth, node->branch);
 	if (node == 0)
 		return;
 	if (node->rrset_digests) {
@@ -295,7 +295,7 @@ my_hashkeycmp(const void *a, const void *b)
 static void
 my_hashfree(void *p)
 {
-	fdebugf(stderr, "%s(%d) my_hashfree %p\n", __FILE__, __LINE__, p);
+	// fdebugf(stderr, "%s(%d) my_hashfree %p\n", __FILE__, __LINE__, p);
 	ldns_rr_list_deep_free(p);
 }
 
@@ -305,7 +305,7 @@ my_hashfree(void *p)
 static void
 my_keyfree(void *p)
 {
-	fdebugf(stderr, "%s(%d) my_keyfree %p\n", __FILE__, __LINE__, p);
+	// fdebugf(stderr, "%s(%d) my_keyfree %p\n", __FILE__, __LINE__, p);
 	ldns_rr_free(p);
 }
 
