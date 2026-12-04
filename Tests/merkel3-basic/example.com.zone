@@ -1,0 +1,5 @@
+example.com.  300   IN   SOA    mname.example.com. rname.example.com. 1 3600 7200 43200 300
+example.com.   60   IN   NS     ns1.foo.example.
+example.com.  300   IN   AAAA   2606:4700:10::ac42:93f3
+example.com.  300   IN   AAAA   2606:4700:10::6814:179a
+example.com.  300   IN   ZONEMD 1 241 1 5f0ad47c76a59b6e287e221c296ea5c899ae5d473e4ae0e3ff0fcedf3e2345be7fc9f27ca13077754c98bb53b6288b64
