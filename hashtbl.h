@@ -38,6 +38,7 @@ typedef struct {
 	hashfunc *hasher;
 	hashkeycmp *keycmp;
 	hashfree *datafree;
+	hashfree *keyfree;
 	struct {
 		hashitem *next;
 		unsigned int slot;
@@ -45,7 +46,7 @@ typedef struct {
 	unsigned int cnt;
 } hashtbl;
 
-hashtbl *hash_create(int N, hashfunc *, hashkeycmp *, hashfree *);
+hashtbl *hash_create(int N, hashfunc *, hashkeycmp *, hashfree *, hashfree *);
 int hash_add(const void *key, void *data, hashtbl *);
 void hash_remove(const void *key, hashtbl * tbl);
 void *hash_find(const void *key, hashtbl *);

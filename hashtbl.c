@@ -38,7 +38,7 @@
 #include "hashtbl.h"
 
 hashtbl
-*hash_create(int N, hashfunc *hasher, hashkeycmp *cmp, hashfree *datafree)
+*hash_create(int N, hashfunc *hasher, hashkeycmp *cmp, hashfree *datafree, hashfree *keyfree)
 {
 	hashtbl *new = calloc(1, sizeof(*new));
 	assert(new);
@@ -46,6 +46,7 @@ hashtbl
 	new->hasher = hasher;
 	new->keycmp = cmp;
 	new->datafree = datafree;
+	new->keyfree = keyfree;
 	new->items = calloc(N, sizeof(hashitem*));
 	return new;
 }
@@ -135,6 +136,8 @@ hash_free(hashtbl *tbl)
 		for (i = tbl->items[slot]; i; i=next) {
 			next = i->next;
 			tbl->datafree(i->data);
+			if (tbl->keyfree)
+				tbl->keyfree((void*) i->key);
 			free(i);
 		}
 		tbl->items[slot] = NULL;
