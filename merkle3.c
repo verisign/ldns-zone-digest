@@ -26,10 +26,6 @@ typedef struct _merkle3_node
 unsigned int merkle3_tree_width = 256;
 unsigned int merkle3_tree_depth = 2;
 
-#if ZONEMD_SAVE_LEAF_COUNTS
-FILE *save_leaf_counts = 0;
-#endif
-
 hashtbl *rrsets = 0;
 
 
@@ -295,9 +291,6 @@ merkle3_new(uint8_t opt_scheme)
 	assert(s->data);
 	rrsets = hash_create(1<<20, my_hashfunc, my_hashkeycmp, my_hashfree, my_keyfree);
 	assert(rrsets);
-#if ZONEMD_SAVE_LEAF_COUNTS
-	save_leaf_counts = fopen("leaf-counts.dat", "w");
-#endif
 	return s;
 }
 
@@ -488,8 +481,4 @@ merkle3_free(scheme *s)
 	free(s);
 	hash_destroy(rrsets);
 	rrsets = 0;
-#if ZONEMD_SAVE_LEAF_COUNTS
-	fclose(save_leaf_counts);
-	save_leaf_counts = 0;
-#endif
 }
