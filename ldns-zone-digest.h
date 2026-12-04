@@ -11,6 +11,7 @@ void zonemd_rrlist_digest(ldns_rr_list *rrlist, EVP_MD_CTX *ctx);
 const char * digest2str(const unsigned char *, unsigned int);
 bool zonemd_remove_rr_from_rrlist(ldns_rr_list *rrlist, ldns_rr *rr, unsigned int i);
 ldns_rr_type my_typecovered(ldns_rr *);
+ldns_rr *my_rr_create(ldns_rdf *, ldns_rr_type, uint32_t);
 
 
 typedef struct _scheme scheme;

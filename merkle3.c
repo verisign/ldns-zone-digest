@@ -359,9 +359,7 @@ merkle3_add_rr(const scheme *s, const ldns_rr * rr)
 		/*
 		 * make a fake RR just to be used as the hashtbl key, ugh
 		 */
-		ldns_rr *key = ldns_rr_new_frm_type(ldns_rr_get_type(rr));
-		assert(key);
-		ldns_rr_set_owner(key, ldns_dname_clone_from(ldns_rr_owner(rr), 0));
+		ldns_rr *key = my_rr_create(ldns_rr_owner(rr), ldns_rr_get_type(rr), 0);
 		hash_add(key, rrset, zonedata);
 	} else if (ldns_rr_list_rr_count(rrset) == 0) {
 		/*

@@ -98,18 +98,18 @@ digest2str(const unsigned char *in, unsigned int len)
 }
 
 /*
- * zonemd_rr_create()
+ * my_rr_create()
  *
- * This function creates and returns an empty ZONEMD record.
+ * This function creates and returns an empty RR, with no RDATA.
  */
 ldns_rr *
-zonemd_rr_create(ldns_rdf * owner, uint32_t ttl)
+my_rr_create(ldns_rdf * owner, ldns_rr_type type, uint32_t ttl)
 {
 	ldns_rr *rr = ldns_rr_new();
 	assert(rr);
 	ldns_rr_set_owner(rr, ldns_rdf_clone(owner));
 	ldns_rr_set_ttl(rr, ttl);
-	ldns_rr_set_type(rr, ZONEMD_RR_TYPE);
+	ldns_rr_set_type(rr, type);
 	return rr;
 }
 
@@ -565,7 +565,7 @@ zonemd_add_placeholders(placeholder placeholders[], unsigned int count)
 		assert(digest_len);
 		digest_buf = calloc(1, digest_len);
 		assert(digest_buf);
-		zonemd = zonemd_rr_create(ldns_rr_owner(the_soa), ldns_rr_ttl(the_soa));
+		zonemd = my_rr_create(ldns_rr_owner(the_soa), ZONEMD_RR_TYPE, ldns_rr_ttl(the_soa));
 		zonemd_rr_pack(zonemd, the_soa_serial, placeholders[i].scheme, placeholders[i].hashalg, digest_buf, digest_len);
 		free(digest_buf);
 		if (!quiet)
