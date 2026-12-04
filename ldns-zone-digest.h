@@ -38,3 +38,5 @@ struct _scheme {
 	size_t md_len;
 	void *data;
 };
+
+extern ldns_rdf *origin;

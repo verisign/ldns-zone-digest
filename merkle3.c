@@ -65,14 +65,17 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 {
 	unsigned char digest[EVP_MAX_MD_SIZE];
 	unsigned char branch;
+	const ldns_rr *rr0;
 
 	/*
 	 * Don't include apex ZONEMD records in the Merkle structure.
 	 * XXX apex check not implemented yet.
 	 */
 	assert(ldns_rr_list_rr_count(rrset) > 0);
-	if (ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)) == LDNS_RR_TYPE_ZONEMD)
-		return;
+	rr0 = ldns_rr_list_rr(rrset, 0);
+	if (ldns_rr_get_type(rr0) == LDNS_RR_TYPE_ZONEMD)
+		if (ldns_dname_compare(ldns_rr_owner(rr0), origin) == 0)
+			return;
 
 	/*
 	 * Find the leaf node where this RRset belongs, adding (and
@@ -129,10 +132,10 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 	memcpy(node->rrset_digests[node->rrset_digests_len], digest, s->md_len);
 	node->rrset_digests_len++;
 
-	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
+	char *owner_str = ldns_rdf2str(ldns_rr_owner(rr0));
 	fdebugf(stderr, "%s(%d): merkle3_add_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
 		owner_str,
-		ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)),
+		ldns_rr_get_type(rr0),
 		digest[0], digest[1],
 		digest2str(digest, s->md_len));
 	free(owner_str);

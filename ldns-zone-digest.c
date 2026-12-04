@@ -53,17 +53,20 @@
 
 int quiet = 0;
 
+/* program globals */
+ldns_rdf *origin = 0;
+
+/* file globals */
 static ldns_rr_type ZONEMD_RR_TYPE = 63;
 static int ldns_knows_about_zonemd = 0;
-const char *RRNAME = "ZONEMD";
-static ldns_rdf *origin = 0;
-ldns_rr *the_soa = 0;
-uint32_t the_soa_serial = 0;
-ldns_output_format_storage ldns_rr_output_fmt_storage;
-ldns_output_format *ldns_rr_output_fmt = 0;
-scheme *the_scheme = 0;
-char *opt_nonce[256];
-uint32_t opt_override_serial = 0;
+static const char *RRNAME = "ZONEMD";
+static ldns_rr *the_soa = 0;
+static uint32_t the_soa_serial = 0;
+static ldns_output_format_storage ldns_rr_output_fmt_storage;
+static ldns_output_format *ldns_rr_output_fmt = 0;
+static scheme *the_scheme = 0;
+static char *opt_nonce[256];
+static uint32_t opt_override_serial = 0;
 
 #define MAX_ZONEMD_COUNT 10
 typedef struct  {
