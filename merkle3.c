@@ -26,11 +26,22 @@ typedef struct _merkle3_node
 unsigned int merkle3_tree_width = 256;
 unsigned int merkle3_tree_depth = 2;
 
-hashtbl *rrsets = 0;
+/*
+ * This hash table holds the zone data.  Each item in the hash table is
+ * an RRset in the form of an ldns_rr_list.  All RRs in the RRset have
+ * the same owner/type.
+ */
+hashtbl *zonedata = 0;
 
 
 /* ============================================================================== */
 
+/*
+ * merkle3_digest_rrset()
+ *
+ * Calculates a hash/digest for an RRset.  The digest algorithm to use
+ * comes from the scheme structure.
+ */
 static void
 merkle3_digest_rrset(const scheme *s, ldns_rr_list *rrset, unsigned char *digest)
 {
@@ -47,13 +58,12 @@ merkle3_digest_rrset(const scheme *s, ldns_rr_list *rrset, unsigned char *digest
 /*
  * merkle3_add_rrset()
  *
- * Add an RRSet to the Merkle Tree
+ * Add an RRSet to the Merkle Tree.
  */
 static void
 merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 {
 	unsigned char digest[EVP_MAX_MD_SIZE];
-	merkle3_digest_rrset(s, rrset, digest);
 	unsigned char branch;
 
 	/*
@@ -63,6 +73,13 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 	assert(ldns_rr_list_rr_count(rrset) > 0);
 	if (ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)) == LDNS_RR_TYPE_ZONEMD)
 		return;
+
+	/*
+	 * Find the leaf node where this RRset belongs, adding (and
+	 * dirtying) nodes along on the path if necessary.
+         */
+
+	merkle3_digest_rrset(s, rrset, digest);
 
 	merkle3_node *node = s->data;           /* root node */
 	node->dirty = true;
@@ -96,8 +113,12 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 	node = node->kids[branch];      /* level-2 node */
 	node->dirty = true;
 
+	/*
+	 * Now add the RRset hash value to the set of leaf nodes, which
+	 * are in the rrset_digests array.
+	 */
+
 	if (node->rrset_digests_len == node->rrset_digests_cap) {
-		/* list is full (or empty), make room */
 		node->rrset_digests_cap = node->rrset_digests_cap ? node->rrset_digests_cap << 1 : 4;
 		node->rrset_digests = reallocarray(node->rrset_digests, node->rrset_digests_cap, s->md_len);
 		assert(node->rrset_digests);
@@ -120,13 +141,14 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 /*
  * merkle3_del_rrset()
  *
- * Delete an RRSet from the Merkle Tree
+ * Delete an RRSet from the Merkle Tree.
  */
 static void
 merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 {
 	unsigned char digest[EVP_MAX_MD_SIZE];
 	unsigned int i;
+
 	merkle3_digest_rrset(s, rrset, digest);
 
 	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
@@ -154,6 +176,10 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 	if (node == 0)
 		return;
 
+	/*
+	 * We've found where this RRset belongs in the Merkle tree.
+	 */
+
 	for (i = 0; i < node->rrset_digests_len; i++) {
 		if (memcmp(digest, node->rrset_digests[i], s->md_len) != 0)
 			continue;
@@ -161,13 +187,14 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 		/*
 		 * swap digest to be deleted with last in the list
 		 */
-		fdebugf(stderr, "%s(%d): digests_len=%u, i=%u\n", __FILE__, __LINE__, node->rrset_digests_len, i);
 		free(node->rrset_digests[i]);
 		if (--node->rrset_digests_len != i)
 			node->rrset_digests[i] = node->rrset_digests[node->rrset_digests_len];
 		node->rrset_digests[node->rrset_digests_len] = 0;
 		/*
-		 * If there are no more rrset_digests then free the memory
+		 * If there are no more rrset_digests then free the
+		 * memory.  Note, that this frees up empty leaf nodes,
+		 * but does not remove empty branch/inner nodes.
 		 */
 		if (node->rrset_digests_len == 0) {
 			free(node->rrset_digests);
@@ -177,6 +204,10 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 		}
 		break;
 	}
+
+	/*
+	 * Mark inner nodes on the path as dirty.
+	 */
 	node = s->data;
 	node->dirty = true;
 	node = node->kids[digest[0]];
@@ -189,7 +220,7 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 /*
  * merkle3_tree_free_sub()
  *
- * Walk all branches of the tree and free the data.
+ * Walk all branches of the Merkle tree and free the data.
  */
 static void
 merkle3_tree_free_sub(scheme *s, merkle3_node * node)
@@ -217,6 +248,10 @@ merkle3_tree_free_sub(scheme *s, merkle3_node * node)
 
 /* ============================================================================== */
 
+/*
+ * Hash function for the zonedata hash table.  This converts an RR
+ * into an integer, which is then used as the hash table location.
+ */
 static unsigned int
 my_hashfunc(const void *rr)
 {
@@ -239,6 +274,9 @@ my_hashfunc(const void *rr)
 	return ret;
 }
 
+/*
+ * Compare two RRs in the zonedata hash table.
+ */
 static int
 my_hashkeycmp(const void *a, const void *b)
 {
@@ -249,6 +287,9 @@ my_hashkeycmp(const void *a, const void *b)
 	return ldns_dname_compare(ldns_rr_owner(a), ldns_rr_owner(b));
 }
 
+/*
+ * Free the items in the zonedata hash table.
+ */
 static void
 my_hashfree(void *p)
 {
@@ -256,6 +297,9 @@ my_hashfree(void *p)
 	ldns_rr_list_deep_free(p);
 }
 
+/*
+ * Free the keys in the zonedata hash table.
+ */
 static void
 my_keyfree(void *p)
 {
@@ -265,6 +309,9 @@ my_keyfree(void *p)
 
 /* ============================================================================== */
 
+/*
+ * Create a new Merkle3 scheme structure.
+ */
 scheme *
 merkle3_new(uint8_t opt_scheme)
 {
@@ -282,24 +329,30 @@ merkle3_new(uint8_t opt_scheme)
 	s->free = merkle3_free;
 	s->data = calloc(1, sizeof(merkle3_node));
 	assert(s->data);
-	rrsets = hash_create(1<<20, my_hashfunc, my_hashkeycmp, my_hashfree, my_keyfree);
-	assert(rrsets);
+	zonedata = hash_create(1<<20, my_hashfunc, my_hashkeycmp, my_hashfree, my_keyfree);
+	assert(zonedata);
 	return s;
 }
 
 
 /*
- * ...
+ * merkle3_add_rr()
+ *
+ * Adds an RR to the zone data and to the Merkle tree.  Since merkle3
+ * leaf nodes are RRset hash values, those are stored separately and
+ * since this function operates on RRs, it must first delete any existing
+ * RRset data before adding back the RRset corresponding to this RR.
  */
 int
 merkle3_add_rr(const scheme *s, const ldns_rr * rr)
 {
 	fdebugf(stderr, "%s(%d): merkle3_add_rr\n", __FILE__, __LINE__);
-	/*
-	 * First, see if we are adding to an existing rrset
-	 */
-	ldns_rr_list *rrset = hash_find(rr, rrsets);
+	ldns_rr_list *rrset = hash_find(rr, zonedata);
 	if (rrset == 0) {
+		/*
+		 * The RRset doesn't yet exist, so we have to make a
+		 * new one.
+		 */
 		rrset = ldns_rr_list_new();
 		assert(rrset);
 		ldns_rr_list_push_rr(rrset, rr);
@@ -309,26 +362,41 @@ merkle3_add_rr(const scheme *s, const ldns_rr * rr)
 		ldns_rr *key = ldns_rr_new_frm_type(ldns_rr_get_type(rr));
 		assert(key);
 		ldns_rr_set_owner(key, ldns_dname_clone_from(ldns_rr_owner(rr), 0));
-		hash_add(key, rrset, rrsets);
-		/* key will leak memory */
+		hash_add(key, rrset, zonedata);
 	} else if (ldns_rr_list_rr_count(rrset) == 0) {
+		/*
+		 * The RRset leaf node already exists and we can
+		 * just append to it.
+		 */
 		ldns_rr_list_push_rr(rrset, rr);
 	} else {
+		/*
+		 * An RRset already exists that we adding to, so
+		 * first we have do delete the old RRset from
+		 * the Merkle tree.
+		 */
 		merkle3_del_rrset(s, rrset);
 		ldns_rr_list_push_rr(rrset, rr);
 	}
+	/*
+	 * Now add the RRset to the Merkle tree.
+	 */
 	merkle3_add_rrset(s, rrset);
 	return 0;
 }
 
 /*
- * ...
+ * merkle3_del_rr()
+ *
+ * Deletes an RR from the zone and the Merkle tree.  If deleting this
+ * RR leaves other RRs still in the corresponding RRset then we have to
+ * add the reamining RRset back to the Merkle tree.
  */
 int
 merkle3_del_rr(const scheme *s, const ldns_rr * find)
 {
 	fdebugf(stderr, "%s(%d): merkle3_del_rr\n", __FILE__, __LINE__);
-	ldns_rr_list *rrset = hash_find(find, rrsets);
+	ldns_rr_list *rrset = hash_find(find, zonedata);
 	unsigned int i;
 	if (rrset == 0)
 		return 1;       /* RRset not found */
@@ -346,7 +414,12 @@ merkle3_del_rr(const scheme *s, const ldns_rr * find)
 }
 
 /*
- * ...
+ * merkle3_find_rrs()
+ *
+ * Find RRs matching the given owner name and type
+ * If 'type' is RRISG then signatures of type 'covered' are matched.
+ *
+ * Caller responsible for freeing returned ldns_rr_list.
  */
 ldns_rr_list *
 merkle3_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns_rr_type covered)
@@ -355,7 +428,7 @@ merkle3_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns
 	ldns_rr *find = ldns_rr_new_frm_type(type);	// so dumb
 	assert(find);
 	ldns_rr_set_owner(find, ldns_rdf_clone(owner));
-	ldns_rr_list *rrlist = hash_find(find, rrsets);
+	ldns_rr_list *rrlist = hash_find(find, zonedata);
 	unsigned int i;
 	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
 		ldns_rr *rr = 0;
@@ -374,17 +447,19 @@ merkle3_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns
 
 
 /*
- * Iterate over ALL RRs in the zone.
+ * merkle3_iterate()
+ *
+ * Iterate over ALL RRs in the zonedata hash table.
  */
 void
 merkle3_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data)
 {
 	unsigned int i;
 	unsigned int j;
-	unsigned int n = hash_count(rrsets);
-	hash_iter_init(rrsets);
+	unsigned int n = hash_count(zonedata);
+	hash_iter_init(zonedata);
 	for (i = 0; i < n; i++) {
-		ldns_rr_list *rrlist = (ldns_rr_list *) hash_iterate(rrsets);
+		ldns_rr_list *rrlist = (ldns_rr_list *) hash_iterate(zonedata);
 		for (j = 0; j < ldns_rr_list_rr_count(rrlist); j++) {
 			ldns_rr *rr = ldns_rr_list_rr(rrlist, j);
 			cb(rr, cb_data);
@@ -392,6 +467,12 @@ merkle3_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data
 	}
 }
 
+/*
+ * sort_cmper()
+ *
+ * comparison function for qsort().  It compares hash/digest
+ * values of length *plen.
+ */
 static int
 sort_cmper(const void *a, const void *b, void *plen)
 {
@@ -402,13 +483,29 @@ sort_cmper(const void *a, const void *b, void *plen)
 }
 
 
+/*
+ * merkle3_calc_digest_sub()
+ *
+ * Recursive digest calculation for the merkle3 scheme.
+ *
+ * This function returns the number of children that were input to the
+ * hash function.  If the return count is zero, then the node is empty
+ * even though it exists.  Empty nodes are excluded from the digest
+ * calculation.
+ */
 static unsigned int
 merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, unsigned char *buf, const char *nonce)
 {
 	EVP_MD_CTX *ctx;
 	int cnt = 0;
+
+	/*
+	   If this node hasn't been touched then there is no reason to
+	   recalculate the digest below here.
+	 */
 	if (!node->dirty)
 		return 0;
+
 	ctx = EVP_MD_CTX_create();
 	assert(ctx);
 	if (!EVP_DigestInit(ctx, md))
@@ -416,8 +513,11 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 	if (nonce)
 		if (!EVP_DigestUpdate(ctx, nonce, strlen(nonce)))
 			errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
+
 	if (merkle3_tree_depth > node->depth) {
-		/* recurse down */
+		/*
+		 * recurse down the inner nodes
+		 */
 		unsigned int branch;
 		assert(node->kids);
 		for (branch = 0; branch < merkle3_tree_width; branch++) {
@@ -435,8 +535,8 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 		/*
 		 * Sort the per-RRset leaf values and then hash them
 		 */
-		size_t sortlen = s->md_len;
-		qsort_r(node->rrset_digests, node->rrset_digests_len, sizeof(*node->rrset_digests), sort_cmper, &sortlen);
+		size_t cmplen = s->md_len;
+		qsort_r(node->rrset_digests, node->rrset_digests_len, sizeof(*node->rrset_digests), sort_cmper, &cmplen);
 		unsigned int i;
 		for (i = 0; i < node->rrset_digests_len; i++) {
 			if (!EVP_DigestUpdate(ctx, node->rrset_digests[i], s->md_len))
@@ -448,22 +548,28 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 		errx(1, "%s(%d): Digest final failed", __FILE__, __LINE__);
 	EVP_MD_CTX_destroy(ctx);
 
-#if DEBUG
-	char printable[EVP_MAX_MD_SIZE*2+1];
-	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, buf, s->md_len, 0))
-		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
-#endif
-	fdebugf(stderr, "%s(%d) merkle3_calc_digest at depth %u, branch %3u is %s\n", __FILE__, __LINE__, node->depth, node->branch, printable);
+	fdebugf(stderr, "%s(%d) merkle3_calc_digest at depth %u, branch %3u is %s\n", __FILE__, __LINE__,
+		node->depth, node->branch, digest2str(buf, s->md_len));
 	node->dirty = false;
 	return cnt;
 }
 
+/*
+ * merkle3_calc_digest()
+ *
+ * Entry point to the recursive digest calculation.
+ */
 void
 merkle3_calc_digest(const scheme *s, const EVP_MD * md, unsigned char *buf, const char *nonce)
 {
 	merkle3_calc_digest_sub(s, s->data, md, buf, nonce);
 }
 
+/*
+ * merkle3_free()
+ *
+ * Free everything associated with the scheme.
+ */
 void
 merkle3_free(scheme *s)
 {
@@ -471,6 +577,6 @@ merkle3_free(scheme *s)
 	merkle3_tree_free_sub(s, s->data);
 	free(s->data);
 	free(s);
-	hash_destroy(rrsets);
-	rrsets = 0;
+	hash_destroy(zonedata);
+	zonedata = 0;
 }
