@@ -69,7 +69,6 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 
 	/*
 	 * Don't include apex ZONEMD records in the Merkle structure.
-	 * XXX apex check not implemented yet.
 	 */
 	assert(ldns_rr_list_rr_count(rrset) > 0);
 	rr0 = ldns_rr_list_rr(rrset, 0);
