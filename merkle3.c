@@ -116,11 +116,13 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, digest, s->md_len, 0))
 		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
 
+	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
 	fdebugf(stderr, "%s(%d): merkle3_add_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
-		ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0))),
+		owner_str,
 		ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)),
 		digest[0], digest[1],
 		printable);
+	free(owner_str);
 }
 
 /*
@@ -136,13 +138,15 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 	merkle3_digest_rrset(s, rrset, digest);
 
 	char printable[EVP_MAX_MD_SIZE*2+1];
+	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
 	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, digest, s->md_len, 0))
 		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
 	fdebugf(stderr, "%s(%d): merkle3_del_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
-		ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0))),
+		owner_str,
 		ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)),
 		digest[0], digest[1],
 		printable);
+	free(owner_str);
 
 	merkle3_node *node = s->data;	/* root node */
 
@@ -168,9 +172,20 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 		/*
 		 * swap digest to be deleted with last in the list
 		 */
+		fdebugf(stderr, "%s(%d): digests_len=%u, i=%u\n", __FILE__, __LINE__, node->rrset_digests_len, i);
+		free(node->rrset_digests[i]);
 		if (--node->rrset_digests_len != i)
-			memcpy(node->rrset_digests[i], node->rrset_digests[node->rrset_digests_len], s->md_len);
-		memset(node->rrset_digests[node->rrset_digests_len], 0, s->md_len);
+			node->rrset_digests[i] = node->rrset_digests[node->rrset_digests_len];
+		node->rrset_digests[node->rrset_digests_len] = 0;
+		/*
+		 * If there are no more rrset_digests then free the memory
+		 */
+		if (node->rrset_digests_len == 0) {
+			free(node->rrset_digests);
+			node->rrset_digests_len = 0;
+			node->rrset_digests_cap = 0;
+			node->rrset_digests = 0;
+		}
 		break;
 	}
 	node = s->data;
@@ -194,6 +209,9 @@ merkle3_tree_free_sub(scheme *s, merkle3_node * node)
 	if (node == 0)
 		return;
 	if (node->rrset_digests) {
+		unsigned int i;
+		for (i = 0; i < node->rrset_digests_len; i++)
+			free(node->rrset_digests[i]);
 		free(node->rrset_digests);
 	}
 	if (merkle3_tree_depth > node->depth && node->kids) {
@@ -225,7 +243,7 @@ my_hashfunc(const void *rr)
 	x = ldns_buffer_reserve(b, 1);
 	assert(x != 0);
 	ldns_buffer_write_char(b, 0);
-	key = strdup(ldns_buffer_export(b));
+	key = ldns_buffer_export(b);
 	ldns_buffer_free(b);
 	ret = SuperFastHash(key, strlen(key));
 	free(key);
@@ -243,8 +261,17 @@ my_hashkeycmp(const void *a, const void *b)
 }
 
 static void
-my_hashfree(void *)
+my_hashfree(void *p)
 {
+	fdebugf(stderr, "%s(%d) my_hashfree %p\n", __FILE__, __LINE__, p);
+	ldns_rr_list_deep_free(p);
+}
+
+static void
+my_keyfree(void *p)
+{
+	fdebugf(stderr, "%s(%d) my_keyfree %p\n", __FILE__, __LINE__, p);
+	ldns_rr_free(p);
 }
 
 /* ============================================================================== */
@@ -266,7 +293,7 @@ merkle3_new(uint8_t opt_scheme)
 	s->free = merkle3_free;
 	s->data = calloc(1, sizeof(merkle3_node));
 	assert(s->data);
-	rrsets = hash_create(1<<20, my_hashfunc, my_hashkeycmp, my_hashfree);
+	rrsets = hash_create(1<<20, my_hashfunc, my_hashkeycmp, my_hashfree, my_keyfree);
 	assert(rrsets);
 #if ZONEMD_SAVE_LEAF_COUNTS
 	save_leaf_counts = fopen("leaf-counts.dat", "w");
@@ -341,7 +368,7 @@ merkle3_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns
 	ldns_rr_list *ret = ldns_rr_list_new();
 	ldns_rr *find = ldns_rr_new_frm_type(type);	// so dumb
 	assert(find);
-	ldns_rr_set_owner(find, (ldns_rdf *) owner);
+	ldns_rr_set_owner(find, ldns_rdf_clone(owner));
 	ldns_rr_list *rrlist = hash_find(find, rrsets);
 	unsigned int i;
 	for (i = 0; i < ldns_rr_list_rr_count(rrlist); i++) {
@@ -355,6 +382,7 @@ merkle3_find_rrs(const scheme *s, const ldns_rdf *owner, ldns_rr_type type, ldns
 			continue;
 		ldns_rr_list_push_rr(ret, rr);
 	}
+	ldns_rr_free(find);
 	return ret;
 }
 
@@ -381,18 +409,21 @@ merkle3_iterate(const scheme *s, const scheme_iterate_cb cb, const void *cb_data
 static int
 sort_cmper(const void *a, const void *b, void *plen)
 {
+	unsigned char *A = * (unsigned char **) a;
+	unsigned char *B = * (unsigned char **) b;
 	size_t len = * (size_t *) plen;
-	return memcmp(a, b, len);
+	return memcmp(A, B, len);
 }
 
 
-static void
+static unsigned int
 merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, unsigned char *buf, const char *nonce)
 {
 	EVP_MD_CTX *ctx;
+	int cnt = 0;
 	fdebugf(stderr, "%s(%d): merkle3_calc_digest at depth %u, branch %u\n", __FILE__, __LINE__, node->depth, node->branch);
 	if (!node->dirty)
-		return;
+		return 0;
 	ctx = EVP_MD_CTX_create();
 	assert(ctx);
 	if (!EVP_DigestInit(ctx, md))
@@ -401,27 +432,45 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 		if (!EVP_DigestUpdate(ctx, nonce, strlen(nonce)))
 			errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
 	if (merkle3_tree_depth > node->depth) {
+		/* recurse down */
 		unsigned int branch;
 		assert(node->kids);
 		for (branch = 0; branch < merkle3_tree_width; branch++) {
+			unsigned int n;
 			if (node->kids[branch] == 0)
 				continue;
-			merkle3_calc_digest_sub(s, node->kids[branch], md, (unsigned char *) node->digest, 0);
-			if (!EVP_DigestUpdate(ctx, node->digest, EVP_MD_size(md)))
-				errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
+			n = merkle3_calc_digest_sub(s, node->kids[branch], md, (unsigned char *) node->digest, 0);
+			if (n > 0) {
+				if (!EVP_DigestUpdate(ctx, node->digest, EVP_MD_size(md)))
+					errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
+				cnt++;
+			}
 		}
-	} else {
-		size_t sort_cmper_len = s->md_len;
-		assert(node->rrset_digests);
-		qsort_r(node->rrset_digests, node->rrset_digests_len, sort_cmper_len, sort_cmper, &sort_cmper_len);
+	} else if (node->rrset_digests_len) {
+		/*
+		 * Sort the per-RRset leaf values and then hash them
+		 */
+		size_t sortlen = s->md_len;
+		qsort_r(node->rrset_digests, node->rrset_digests_len, sizeof(*node->rrset_digests), sort_cmper, &sortlen);
 		unsigned int i;
-		for (i = 0; i < node->rrset_digests_len; i++)
-			EVP_DigestUpdate(ctx, node->rrset_digests[i], s->md_len);
+		for (i = 0; i < node->rrset_digests_len; i++) {
+			if (!EVP_DigestUpdate(ctx, node->rrset_digests[i], s->md_len))
+				errx(1, "%s(%d): Digest update failed", __FILE__, __LINE__);
+			cnt++;
+		}
 	}
 	if (!EVP_DigestFinal_ex(ctx, buf, 0))
 		errx(1, "%s(%d): Digest final failed", __FILE__, __LINE__);
 	EVP_MD_CTX_destroy(ctx);
+
+#if DEBUG
+	char printable[EVP_MAX_MD_SIZE*2+1];
+	if (!OPENSSL_buf2hexstr_ex(printable, EVP_MAX_MD_SIZE*2+1, 0, buf, s->md_len, 0))
+		errx(1, "%s(%d): OPENSSL_buf2hexstr_ex() failed", __FILE__, __LINE__);
+#endif
+	fdebugf(stderr, "%s(%d) merkle3_calc_digest at %u, %u is %s\n", __FILE__, __LINE__, node->depth, node->branch, printable);
 	node->dirty = false;
+	return cnt;
 }
 
 void
@@ -437,6 +486,8 @@ merkle3_free(scheme *s)
 	merkle3_tree_free_sub(s, s->data);
 	free(s->data);
 	free(s);
+	hash_destroy(rrsets);
+	rrsets = 0;
 #if ZONEMD_SAVE_LEAF_COUNTS
 	fclose(save_leaf_counts);
 	save_leaf_counts = 0;

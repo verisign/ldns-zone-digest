@@ -1,7 +1,7 @@
 PROG=ldns-zone-digest
 
 
-OBJS=simple.o merkle.o
+OBJS=simple.o merkle.o merkle3.o hashtbl.o
 CPPFLAGS=-Wall -g
 LDFLAGS=-lldns -lcrypto
 
