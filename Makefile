@@ -1,28 +1,26 @@
 PROG=ldns-zone-digest
 
-
-OBJS=simple.o merkle.o
+OBJS=simple.o merkle.o ${PROG}.o
+OBJS_DBG=${OBJS:%.o=%-debug.o}
 CPPFLAGS=-Wall -g
 LDFLAGS=-lldns -lcrypto
 
 
-all: ${PROG} # ${PROG}-incremental
+all: ${PROG} ${PROG}-debug
 
 ${PROG}: ${PROG}.o ${OBJS}
-	${CC} -g -o $@ ${PROG}.o ${OBJS} ${LDFLAGS}
+	${CC} -g -o $@ ${OBJS} ${LDFLAGS}
 
-${PROG}.o: ${PROG}.c
-	${CC} ${CPPFLAGS} -c -o $@ ${PROG}.c
+${PROG}-debug: ${PROG}-debug.o ${OBJS_DBG}
+	${CC} -g -o $@ ${OBJS_DBG} ${LDFLAGS}
 
-#${PROG}-incremental: ${PROG}-incremental.o ${OBJS}
-#	${CC} -g -o $@ ${PROG}-incremental.o ${OBJS} ${LDFLAGS}
-#
-#${PROG}-incremental.o: ${PROG}.c
-#	${CC} ${CPPFLAGS} -DZONEMD_INCREMENTAL=1 -c -o $@ ${PROG}.c
+%.o: %.c
+	${CC} -c ${CPPFLAGS} -o $@ $<
+
+%-debug.o: %.c
+	${CC} -c ${CPPFLAGS} -DDEBUG=1 -o $@ $<
 
 clean:
 	rm -fv ${OBJS}
-	rm -fv ${PROG}.o
+	rm -fv ${OBJS_DBG}
 	rm -fv ${PROG}
-#	rm -fv ${PROG}-incremental.o
-#	rm -fv ${PROG}-incremental
