@@ -548,8 +548,9 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 		errx(1, "%s(%d): Digest final failed", __FILE__, __LINE__);
 	EVP_MD_CTX_destroy(ctx);
 
-	fdebugf(stderr, "%s(%d) merkle3_calc_digest at depth %u, branch %3u is %s\n", __FILE__, __LINE__,
-		node->depth, node->branch, digest2str(buf, s->md_len));
+	if (cnt)
+		fdebugf(stderr, "%s(%d) merkle3_calc_digest at depth %u, branch %3u is %s\n", __FILE__, __LINE__,
+			node->depth, node->branch, digest2str(buf, s->md_len));
 	node->dirty = false;
 	return cnt;
 }
