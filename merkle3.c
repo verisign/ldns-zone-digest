@@ -96,6 +96,7 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 		assert(node->kids[branch]);
 		node->kids[branch]->branch = branch;
 		node->kids[branch]->depth = 1;
+		snprintf(node->kids[branch]->branch_str, sizeof(node->branch_str), "%u/%03u", 0, digest[0]);
 	}
 	node = node->kids[branch];      /* level-1 node */
 	node->dirty = true;
@@ -111,6 +112,7 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 		assert(node->kids[branch]);
 		node->kids[branch]->branch = branch;
 		node->kids[branch]->depth = 2;
+		snprintf(node->kids[branch]->branch_str, sizeof(node->branch_str), "%u/%03u/%03u", 0, digest[0], digest[1]);
 	}
 	node = node->kids[branch];      /* level-2 node */
 	node->dirty = true;
@@ -132,7 +134,7 @@ merkle3_add_rrset(const scheme *s, ldns_rr_list *rrset)
 	node->rrset_digests_len++;
 
 	char *owner_str = ldns_rdf2str(ldns_rr_owner(rr0));
-	fdebugf(stderr, "%s(%d): merkle3_add_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
+	fdebugf(stderr, "%s(%d): merkle3_add_rrset added RRSet %s/%d is at 0/%03u/%03u with hash value %s\n", __FILE__, __LINE__,
 		owner_str,
 		ldns_rr_get_type(rr0),
 		digest[0], digest[1],
@@ -154,7 +156,7 @@ merkle3_del_rrset(const scheme *s, ldns_rr_list *rrset)
 	merkle3_digest_rrset(s, rrset, digest);
 
 	char *owner_str = ldns_rdf2str(ldns_rr_owner(ldns_rr_list_rr(rrset, 0)));
-	fdebugf(stderr, "%s(%d): merkle3_del_rrset added RRSet %s/%d is at root->%u->%u with hash value %s\n", __FILE__, __LINE__,
+	fdebugf(stderr, "%s(%d): merkle3_del_rrset added RRSet %s/%d is at 0/%03u/%03u with hash value %s\n", __FILE__, __LINE__,
 		owner_str,
 		ldns_rr_get_type(ldns_rr_list_rr(rrset, 0)),
 		digest[0], digest[1],
@@ -318,6 +320,7 @@ scheme *
 merkle3_new(uint8_t opt_scheme)
 {
 	scheme *s;
+        merkle3_node *root;
 	assert(241 == opt_scheme);
 	fdebugf(stderr, "Creating Merkle Tree of scheme %u\n", opt_scheme);
 	s = calloc(1, sizeof(*s));
@@ -329,8 +332,10 @@ merkle3_new(uint8_t opt_scheme)
 	s->calc = merkle3_calc_digest;
 	s->iter = merkle3_iterate;
 	s->free = merkle3_free;
-	s->data = calloc(1, sizeof(merkle3_node));
-	assert(s->data);
+	root = calloc(1, sizeof(merkle3_node));
+	assert(root);
+	snprintf(root->branch_str, sizeof(root->branch_str), "%u", 0);
+	s->data = root;
 	zonedata = hash_create(1<<20, my_hashfunc, my_hashkeycmp, my_hashfree, my_keyfree);
 	assert(zonedata);
 	return s;
@@ -549,8 +554,8 @@ merkle3_calc_digest_sub(const scheme *s, merkle3_node *node, const EVP_MD * md, 
 	EVP_MD_CTX_destroy(ctx);
 
 	if (cnt)
-		fdebugf(stderr, "%s(%d) merkle3_calc_digest at depth %u, branch %3u is %s\n", __FILE__, __LINE__,
-			node->depth, node->branch, digest2str(buf, s->md_len));
+		fdebugf(stderr, "%s(%d) merkle3_calc_digest at %-9s is %s\n", __FILE__, __LINE__,
+			node->branch_str, digest2str(buf, s->md_len));
 	node->dirty = false;
 	return cnt;
 }
