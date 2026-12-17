@@ -715,8 +715,8 @@ supported_scheme(uint8_t scheme, const char *file, const int line, bool is_fatal
 		msg = "%s(%d): Scheme %u is RESERVED and must not be used";
 		break;
 	case 1:
+	case 2:
 	case 240:
-	case 241:
 		if (the_scheme->scheme == scheme)
 			return 1;
 		msg = "%s(%d): No in-memory data for scheme %u";
@@ -997,7 +997,7 @@ main(int argc, char *argv[])
 	case 240:
 		the_scheme = merkle_new(opt_scheme);
 		break;
-	case 241:
+	case 2:
 		the_scheme = merkle3_new(opt_scheme);
 		the_scheme->md = zonemd_digester(1, __FILE__, __LINE__, 1);
 		the_scheme->md_len = EVP_MD_size(the_scheme->md);

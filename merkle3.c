@@ -321,7 +321,7 @@ merkle3_new(uint8_t opt_scheme)
 {
 	scheme *s;
         merkle3_node *root;
-	assert(241 == opt_scheme);
+	assert(2 == opt_scheme);
 	fdebugf(stderr, "Creating Merkle Tree of scheme %u\n", opt_scheme);
 	s = calloc(1, sizeof(*s));
 	assert(s);
